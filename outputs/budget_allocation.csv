@@ -1,0 +1,6 @@
+segment,customers,predicted_return_rate,value_measure,percent_budget,allocation,marketing_action,justification
+At-Risk Low-Engagement Customers,535,0.6415948563699305,8.694841121495328,0.3,300000,Use targeted win-back messaging and measure incremental purchases.,"Use targeted, low-cost win-back tests because this group has low return and low historical value."
+Growth-Potential Customers,698,0.9808520346763374,145.60607449856732,0.35,350000,"Test promotions, cross-selling, and frequency-building offers.",Prioritize customers with room to increase frequency and future value.
+High-Value Loyal Customers,194,0.9850275830239585,155.35365979381444,0.25,250000,Protect with relevant loyalty benefits and personalized offers; avoid unnecessary discounts.,"Protect profitable relationships with relevant, efficient loyalty communication."
+Occasional Low-Value Customers,901,0.8640719170475895,40.14875693673696,0.1,100000,Use low-cost reminders and automated communication.,Limit costs while maintaining low-cost reminders and automated contact.
+Total,2328,NA,NA,1,1000000,NA,"The total allocation equals the fixed $1,000,000 budget."

@@ -1,0 +1,5 @@
+"Actual","Predicted","Freq"
+"no","no",16
+"yes","no",12
+"no","yes",67
+"yes","yes",487
