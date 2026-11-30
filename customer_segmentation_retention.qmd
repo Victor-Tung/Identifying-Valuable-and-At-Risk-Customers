@@ -1,0 +1,349 @@
+---
+title: "Identifying Valuable and At-Risk Customers"
+subtitle: "Customer Segmentation, Retention Prediction, and Marketing Budget Allocation"
+author: "Victor Tung"
+format:
+  html:
+    toc: true
+    code-fold: true
+    embed-resources: true
+    theme: cosmo
+execute:
+  echo: true
+  warning: false
+  message: false
+---
+
+```{r}
+#| label: setup
+#| include: false
+source("analysis.R")
+```
+
+# Executive summary
+
+This project uses household purchase and demographic information from the dunnhumby Complete Journey data to understand the company's customers. The analysis groups similar customers, estimates who is likely to return, and uses those findings to recommend how to spend a $1,000,000 marketing budget. Purchases from January 1–September 30 are used to understand each household. Purchases from October 1–December 31 are then used to see whether each household returned. Each row in the analysis represents one household. The analysis includes 2,328 households, and about 85.7% returned during the later period. Four customer groups were identified: 535 at-risk low-engagement customers, 901 occasional low-value customers, 698 growth-potential customers, and 194 high-value loyal customers. The recommended plan gives the largest investment to growth customers and also funds carefully targeted efforts to try and bring back at-risk customers.
+
+# Marketing strategy and budget allocation
+
+The budget is not divided equally because the groups have different spending histories, return rates, and marketing needs. A customer who is already very likely to return may not need an expensive offer. Marketing should mostly focus on where it can protect value or encourage additional purchases.
+
+```{r}
+#| label: budget-table
+#| tbl-cap: "Recommended marketing budget allocation"
+budget_allocation_report %>%
+  mutate(
+    predicted_return_rate = percent(predicted_return_rate, accuracy = 0.1),
+    percent_budget = percent(percent_budget, accuracy = 1),
+    allocation = dollar(allocation),
+    value_measure = dollar(value_measure)
+  ) %>%
+  select(segment, customers, predicted_return_rate, value_measure,
+         marketing_action, allocation, percent_budget, justification) %>%
+  knitr::kable()
+```
+
+This table shows the recommended amount of money for each customer group. It connects the budget decision to each group’s size, expected return rate, past spending, and proposed marketing action.
+
+My recommendation for allocation is $350,000 (35%) for growth-potential customers, $300,000 (30%) for at-risk low-engagement customers, $250,000 (25%) for high-value loyal customers, and $100,000 (10%) for occasional low-value customers. Growth customers have previously spent about $145.61 on average and are very likely to return, so the goal is to increase their future spending through related-product recommendations and offers that encourage more frequent shopping. The at-risk group has the lowest expected return rate, 64.2%, and has not purchased recently, with an average gap of 94.9 days. Because its past spending is low, the company should test inexpensive reminders before using costly offers. Loyal customers have the highest past spending, $155.35 on average, and are very likely to return, so they should receive recognition and useful loyalty benefits instead of large discounts. Occasional customers should receive inexpensive reminders because their average past spending is $40.15. The effectiveness of this campaign should be judged by additional purchases, additional revenue, and additional profit. To find out whether the campaign actually caused extra purchases, randomly give the campaign to one group and do not give it to a similar comparison group. The difference between the two groups will show whether the marketing produced additional business.
+
+# Data and customer-level feature construction
+
+The analysis uses three tables from the completejourney package:
+
+- transactions_sample for household purchases;
+- products for departments and product information; and
+- demographics for household information.
+
+The final customer table contains one row per household. Customer information is calculated from January 1–September 30. The variable retained equals 1 when a household made at least one purchase from October 1–December 31, and 0 when it did not. The main customer measures are how recently a household purchased, how often it purchased, how much it spent, its average basket size, how many products and categories it bought, how many manufacturers it bought from, how much it used discounts, and its household size. The complete customer table is saved at outputs/customer_features.csv.
+
+```{r}
+#| label: feature-summary
+customer_features %>%
+  summarise(
+    households = n(),
+    retention_rate = mean(retained),
+    average_monetary = mean(monetary),
+    average_frequency = mean(frequency),
+    average_recency = mean(recency)
+  ) %>%
+  mutate(retention_rate = percent(retention_rate, accuracy = 0.1)) %>%
+  knitr::kable()
+```
+
+This table gives a quick overview of the customer base. It shows how many households were analyzed, how many returned, how much they spent on average, how often they shopped, and how recently they purchased.
+
+# Exploratory analysis
+
+Some households shop much more often or spend much more than others. The analysis adjusts these unusually large values so that they do not overpower the rest of the customer data. The analysis also checks whether some customer measures are telling us nearly the same thing. Manufacturer count and product diversity are very closely related (r = 0.967). Frequency and product diversity are also closely related (r = 0.941), as are spending and product diversity (r = 0.911). This means that a model using every measure could count the same type of customer engagement more than once.
+
+```{r}
+#| label: correlation-table
+#| tbl-cap: "Largest correlations among behavioral predictors"
+correlation_table %>%
+  mutate(correlation = round(correlation, 3)) %>%
+  slice_head(n = 10) %>%
+  knitr::kable()
+```
+
+This table shows which customer measures overlap. The strongest relationships are between product variety, manufacturer count, shopping frequency, and spending. 
+
+```{r}
+#| label: retention-by-segment
+#| fig-cap: "Observed holdout return rate by business segment"
+customer_features %>%
+  group_by(segment) %>%
+  summarise(return_rate = mean(retained), .groups = "drop") %>%
+  ggplot(aes(reorder(segment, return_rate), return_rate)) +
+  geom_col(fill = "#2C7FB8") +
+  coord_flip() +
+  scale_y_continuous(labels = scales::percent_format()) +
+  labs(x = NULL, y = "Holdout return rate") +
+  theme_minimal()
+```
+
+This figure shows that the customer groups behave differently after the first nine months. The at-risk group has the lowest return rate, while the loyal and growth groups have the highest return rates. Meaning using different marketing plans instead of sending the same campaign to every household can be beneficial.
+
+# PCA analysis
+
+PCA combines related customer measures into a few broader customer-behavior themes. It does not automatically name those themes, so the original measures are examined to understand what each theme represents.
+
+```{r}
+#| label: pca-variance
+#| fig-cap: "Variance explained by the principal components"
+p_scree
+```
+
+The first bar is much taller than the others, showing that PC1 captures most of the important differences among customers. This supports describing PC1 as a general measure of customer engagement and value. The remaining components add smaller, more specific information, such as discount use and household size.
+
+```{r}
+#| label: pca-variance-table
+#| tbl-cap: "PCA explained variance"
+explained_variance %>%
+  mutate(across(where(is.numeric), ~ percent(.x, accuracy = 0.1))) %>%
+  knitr::kable()
+```
+
+This table shows how much of the customer information is captured by each PCA component. PC1 contains the largest share, and the first three components together already summarize about 79.9% of the information.
+
+```{r}
+#| label: pca-loadings
+#| tbl-cap: "PCA loading table"
+pca_loadings %>%
+  mutate(across(where(is.numeric), ~ round(.x, 3))) %>%
+  knitr::kable()
+```
+
+This table shows which customer behaviors are most connected to each PCA component. It helps explain what the components mean in practical terms, such as customer value, shopping activity, discount use, and household size.
+
+```{r}
+#| label: pca-loading-plot
+#| fig-cap: "Largest positive and negative loadings for PC1 and PC2"
+p_loadings
+```
+
+This figure shows which customer behaviors are most connected to the first two customer themes. PC1 is closely connected to spending, frequency, and product variety, while PC2 is more connected to discount use and average basket size. These patterns support the conclusion that customers differ both in overall value and in how they shop. 
+
+PC1 explains 57.6% of the differences among customers. It is strongly connected to spending, number of products bought, number of manufacturers purchased from, shopping frequency, and number of categories purchased. Recency moves in the opposite direction, meaning higher PC1 scores generally describe customers who shop more often, spend more, buy a wider variety of products, and have purchased more recently. PC1 is therefore interpreted as an overall customer engagement and value measure. PC2 explains 12.3% of the differences among customers. It mainly separates customers who use more discounts from customers with larger average baskets. PC3 explains 10.0% and is mostly related to household size. Together, the first three themes summarize about 79.9% of the information in the customer measures.
+
+# K-means clustering
+
+K-means groups households with similar shopping behavior. Several group counts were tested. Two groups had the strongest mathematical separation, but they were too broad to support different marketing plans. Four groups were selected because they create four useful customer types: at-risk, occasional, growth-potential, and loyal customers. The four-group solution had an average separation score of 0.322. Repeating the grouping with different starting points produced an average agreement of 0.842, which indicates generally consistent results. The choice of four groups is based on both the statistical results and whether the groups support different business actions.
+
+```{r}
+#| label: elbow-plot
+#| fig-cap: "K-means elbow diagnostic"
+p_elbow
+```
+
+The line drops sharply when moving from two to three groups and then becomes less steep. This suggests that adding more groups gives smaller improvements in separating customers. The figure supports testing a small number of groups rather than creating many difficult-to-use categories.
+
+```{r}
+#| label: silhouette-plot
+#| fig-cap: "Average silhouette width for candidate cluster counts"
+p_silhouette
+```
+
+The silhouette score is highest for two groups, meaning two groups are the easiest to separate mathematically. However, two groups would be too general for the marketing decision. The four-group solution has a lower score but creates more useful customer types for planning separate campaigns.
+
+```{r}
+#| label: stability-table
+#| tbl-cap: "K-means stability across repeated random starts"
+stability_runs %>%
+  summarise(
+    average_agreement = mean(agreement),
+    minimum_agreement = min(agreement),
+    maximum_agreement = max(agreement)
+  ) %>%
+  mutate(across(everything(), ~ round(.x, 3))) %>%
+  knitr::kable()
+```
+
+This table summarizes how consistent the four-group solution was when the clustering process was repeated. Higher agreement means that the customer groups were recreated in a similar way each time.
+
+```{r}
+#| label: cluster-visualization
+#| fig-cap: "Households shown in the first two PCA dimensions"
+p_pca
+```
+
+The points show that the groups are separated mostly along the first PCA dimension, which represents overall customer engagement and value. The at-risk customers are concentrated on the lower-engagement side, while loyal and growth customers are concentrated on the higher-engagement side. This visual pattern supports the segment descriptions used in the marketing plan.
+
+```{r}
+#| label: cluster-table
+#| tbl-cap: "Profiles of the mathematical clusters"
+cluster_profiles %>%
+  mutate(
+    percentage = percent(percentage, accuracy = 0.1),
+    across(c(recency, frequency, monetary, product_diversity, return_rate), ~ round(.x, 2)),
+    return_rate = percent(return_rate, accuracy = 0.1)
+  ) %>%
+  knitr::kable()
+```
+
+This table compares the size and average behavior of each mathematical customer group. It helps show how the groups differ before they are given business-friendly names.
+
+# Business customer segments
+
+The grouping method creates numbered clusters, but those numbers are not meaningful to a sales team. The clusters were therefore given business-friendly names. The at-risk low-engagement group contains 535 households (23.0%), has gone the longest without shopping, and has the lowest return rate, 62.6%. The occasional low-value group is the largest, with 901 households (38.7%), and shows moderate shopping activity. The growth-potential group contains 698 households (30.0%), shops frequently, buys a wide variety of products, and has average past spending of $145.61. The high-value loyal group contains 194 households (8.3%), has the highest average past spending, $155.35, and has a 99.5% return rate.
+
+```{r}
+#| label: segmentation-table
+#| tbl-cap: "Business segment definitions and marketing actions"
+segmentation_table %>%
+  mutate(
+    percentage = percent(percentage, accuracy = 0.1),
+    across(c(recency, frequency, monetary, return_rate), ~ round(.x, 2)),
+    return_rate = percent(return_rate, accuracy = 0.1)
+  ) %>%
+  knitr::kable()
+```
+
+This table gives the final business interpretation of each customer group. It connects each group’s behavior to a recommended marketing action.
+
+The high-value loyal group is the most valuable on a per-household basis. The growth-potential group is also valuable and is much larger, making it an important opportunity for future sales. The at-risk group needs selective, low-cost attention because it has not shopped recently and is less likely to return, but its past spending is only $8.69 on average. These differences matter because the customers most likely to return are not always the customers who need the most marketing.
+
+# Logistic regression for future return
+
+The return model estimates how likely each household is to shop again using information from the first nine months. One version uses the original customer measures. A second version uses the broader customer themes and group assignments to see whether they improve the prediction. The data was divided into a training group and a testing group. The main model correctly classified 86.4% of test households and had an overall ranking score of 0.839. It identified 97.6% of the households that returned, but it was less effective at identifying households that did not return. This means the model is useful for finding likely returners, but a company should not automatically send an expensive offer to everyone the model marks as likely to return. The version using the broader themes and group assignments performed slightly worse, with 85.6% accuracy and a ranking score of 0.824.
+
+```{r}
+#| label: model-metrics
+#| tbl-cap: "Logistic regression test-set metrics"
+model_metrics %>%
+  mutate(across(where(is.numeric), ~ round(.x, 3))) %>%
+  knitr::kable()
+```
+
+This table compares the two return-prediction approaches. It shows how accurately each model identifies returning customers and how well it ranks households by their likelihood of returning. The behavioral-feature model performs slightly better overall.
+
+```{r}
+#| label: confusion-matrix
+#| tbl-cap: "Baseline-model confusion matrix"
+knitr::kable(as.data.frame(confusion_matrix))
+```
+
+This table shows the model’s correct and incorrect classifications. It helps explain that the model identifies most returning households, but it also labels many non-returning households as likely to return.
+
+```{r}
+#| label: roc-plot
+#| fig-cap: "ROC curves for the logistic regression models"
+p_roc
+```
+
+Both curves are above the diagonal reference line, so both models perform better than randomly guessing which customers will return. The behavioral-feature model is slightly better than the PCA-and-cluster model, supporting its use for ranking customers. The model is useful, but it should be combined with customer value and marketing cost before making a spending decision.
+
+```{r}
+#| label: calibration-plot
+#| fig-cap: "Calibration of the baseline return-probability model"
+p_calibration
+```
+
+The points generally move upward from left to right, meaning that customers with higher predicted scores usually return more often. The points do not fall perfectly on the dashed line, so the probabilities are not exact guarantees. They are best used to rank customers from less likely to more likely to return.
+
+```{r}
+#| label: segment-model-metrics
+#| tbl-cap: "Baseline-model performance by business segment"
+segment_metrics %>%
+  mutate(
+    observed_return_rate = percent(observed_return_rate, accuracy = 0.1),
+    predicted_return_rate = percent(predicted_return_rate, accuracy = 0.1),
+    across(c(accuracy, roc_auc), ~ round(.x, 3))
+  ) %>%
+  knitr::kable()
+```
+
+This table shows whether the model works equally well for every customer group. The results indicate that the model is less reliable for at-risk customers than for loyal customers, so campaign results should be monitored separately by segment.
+
+The calibration plot shows that households given higher scores generally did return more often, especially in the highest-score groups. The middle scores are not perfectly accurate, so the scores should be used mainly to rank customers rather than treated as exact guarantees. The model also works differently across groups: it is least reliable for at-risk customers and most reliable for loyal customers. This supports using different marketing plans and measuring results separately for each group. Several customer measures overlap, especially shopping frequency, spending, manufacturer count, and product variety. The broader customer themes were tested as a way to avoid counting the same behavior repeatedly. In this project, the original customer-measure model performed slightly better, so it is used to rank customers. PCA is still useful for explaining the main patterns in customer behavior.
+
+# Limitations and assumptions
+
+- The sample contains 2,328 households with feature-period activity. The calendar split follows January 1–September 30 and October 1–December 31 using transaction_timestamp.
+- The transaction data is observational, so predicted return is not the same as incremental response to marketing.
+- The budget percentages are a strategic recommendation, not an experimentally estimated optimal allocation.
+- Marketing costs, profit margins, contact costs, and customer-level treatment effects are not supplied.
+- The final decision should be updated if campaign-response or profit data becomes available.
+
+# Conclusion
+
+This analysis used household purchase and demographic information to understand customer behavior and support a marketing decision. The main differences between households were how often they shopped, how much they spent, how recently they purchased, and how many different products they bought. PCA showed that overall customer engagement and value were the most important pattern, with the first component explaining 57.6% of the differences among customers. K-means identified four practical groups: at-risk low-engagement customers, occasional low-value customers, growth-potential customers, and high-value loyal customers. The baseline return model performed best, with 86.4% accuracy and an ROC-AUC of 0.839, but it was better at identifying returning customers than non-returning customers. Therefore, predicted return probability should be considered along with customer value, risk, growth opportunity, and marketing cost.
+
+I recommend allocating the $1,000,000 budget by giving $350,000 to growth-potential customers, $300,000 to at-risk low-engagement customers, $250,000 to high-value loyal customers, and $100,000 to occasional low-value customers. Growth customers should receive targeted promotions and related-product recommendations, at-risk customers should receive inexpensive win-back tests, loyal customers should receive loyalty benefits and relevant offers, and occasional customers should receive low-cost reminders. This strategy balances growth, customer protection, and cost control. A randomized campaign test should be used to compare customers who receive the marketing with a similar control group, allowing the company to determine whether the spending creates additional purchases.
+
+# AI Prompts and Usage
+
+## Prompt 1: Exploring the data
+
+**Prompt:**  
+“Help me explore the completejourney dataset before modeling. What information is available in the transaction, product, and demographic tables, and what customer-level questions could this data help answer?”
+
+**Response:**  
+The data can be used to summarize each household’s shopping behavior, including how recently and frequently it shops, how much it spends, how many products and categories it purchases, and whether it returns during a later period.
+
+**How I used it:**  
+I used this response to understand the data before writing the analysis code. It helped me focus on households as the unit of analysis instead of individual transactions.
+
+## Prompt 2: Exploring possible customer measures
+
+**Prompt:**  
+“What customer-level variables should I create to identify valuable, occasional, and at-risk customers using this retail transaction data?”
+
+**Response:**  
+Useful measures include recency, transaction frequency, total spending, average basket value, product diversity, category count, manufacturer count, discount use, and household size.
+
+**How I used it:**  
+I used these suggestions to decide which variables to calculate for each household. I then checked that each variable was created correctly in R and included in the customer-level dataset.
+
+## Prompt 3: Exploring possible figures
+
+**Prompt:**  
+“Before creating the final figures, what plots would help explain customer value, customer groups, and the likelihood that customers return?”
+
+**Response:**  
+Useful plots include a PCA explained-variance plot, a PCA loading plot, k-means elbow and silhouette plots, a PCA cluster plot, return rates by segment, ROC curves, and a calibration plot.
+
+**How I used it:**  
+I used this response to plan the figures needed for the report. I selected figures that would help a business reader understand customer differences, how the groups were chosen, and how well the return model performed.
+
+## Prompt 4: Generating the analysis figures
+
+**Prompt:**  
+“Write R code to generate the PCA explained-variance plot, PCA loading plot, k-means elbow plot, silhouette plot, PCA cluster plot, ROC curves, and calibration plot for this customer segmentation and retention analysis.”
+
+**Response:**  
+The response provided R code using the PCA results, k-means diagnostics, customer segments, model predictions, and test-set outcomes to generate the requested figures.
+
+**How I used it:**  
+I used the code as a starting point in analysis.R. I ran the code in R, saved the figures in the figures/ folder, and displayed the plots directly in the Quarto report so they could be embedded in the final HTML file.
+
+## Prompt 5: Interpreting the generated figures
+
+**Prompt:**  
+“Here are the generated PCA, k-means, segment, ROC, and calibration figures. Explain what each figure shows and how it supports or challenges the customer segmentation and marketing recommendation.”
+
+**Response:**  
+The figures showed that customer engagement and value were the main differences among households. The elbow and silhouette results supported comparing multiple cluster counts. The PCA cluster plot showed separation between lower- and higher-engagement customers. The ROC curve showed that the return model performed better than random guessing, while the calibration plot showed that predicted probabilities were useful for ranking customers but were not perfect guarantees.
+
+**How I used it:**  
+I compared these explanations with the actual plots and numerical output files. I used only interpretations that were supported by the figures and revised the segment names when the data did not support the original wording.
