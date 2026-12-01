@@ -17,6 +17,7 @@ This project analyzes the dunnhumby Complete Journey retail data to identify val
 .
 ├── customer_segmentation_retention.qmd
 ├── customer_segmentation_retention.html
+├── index.html
 ├── analysis.R
 ├── README.md
 ├── identifying-valuable-at-risk-customers.Rproj
